@@ -1,62 +1,55 @@
 #!/usr/bin/env powershell
-Write-Host "Starting Transcription App Services..." -ForegroundColor Cyan
-Write-Host ""
+Write-Host "--- Start Recording Pipeline ---" -ForegroundColor Cyan
 
-# Load environment
-Write-Host "1. Loading environment..." -ForegroundColor Yellow
-. .\setup-env.ps1
+# Load env variables if file exists
+if (Test-Path "setup-env.ps1") {
+   . .\setup-env.ps1
+}
 
-# Kill old processes
-Write-Host "2. Cleaning old processes..." -ForegroundColor Yellow
-taskkill /F /IM bun.exe /IM python.exe /IM node.exe 2>$null
+# Dependency Pre-flight Check
+Write-Host "Checking for dependencies..." -ForegroundColor Yellow
+$missing = @()
+# Skip ffmpeg check (now handled by Python's static-ffmpeg)
+if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { $missing += "bun" }
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) { $missing += "python" }
+
+if ($missing.Count -gt 0) {
+    Write-Host "Missing required tools: $($missing -join ', ')" -ForegroundColor Red
+    Write-Host "Please install them and add to your PATH." -ForegroundColor Gray
+    Read-Host "Press ENT to continue anyway (may fail)..."
+} else {
+    Write-Host "All core dependencies found." -ForegroundColor Green
+    Write-Host "[Note] FFmpeg is provided by Python service automatically." -ForegroundColor Gray
+}
+
+# Shutdown old processes
+Write-Host "Cleaning up old apps..." -ForegroundColor Yellow
+$pname = @("bun", "python", "node")
+foreach ($n in $pname) {
+    Get-Process $n -ErrorAction SilentlyContinue | Stop-Process -Force
+}
 Start-Sleep 1
 
-# Start Database
-Write-Host "3. Starting database..." -ForegroundColor Yellow
-Push-Location packages/db
-docker-compose up -d 2>$null
-Pop-Location
-Start-Sleep 2
+# Start DB
+if (Test-Path "packages/db/docker-compose.yml") {
+    Write-Host "Starting database..." -ForegroundColor Yellow
+    Push-Location packages/db
+    docker-compose up -d
+    Pop-Location
+}
 
 # Start Transcriber
-Write-Host "4. Starting Transcriber..." -ForegroundColor Yellow
-$tb = {
-    cd apps/transcriber
-    python main.py
-}
-Start-Job -Name Transcriber -ScriptBlock $tb | Out-Null
-Start-Sleep 3
+Write-Host "Checking Transcriber dependencies..." -ForegroundColor Yellow
+Start-Process powershell -Wait -ArgumentList "-Command", "cd apps/transcriber; pip install -r requirements.txt"
 
-# Start Server
-Write-Host "5. Starting API Server..." -ForegroundColor Yellow
-$sb = {
-    $env:Path = 'C:\Users\mites\.bun\bin;' + $env:Path
-    $env:DATABASE_URL = 'postgresql://postgres:postgres@localhost:5432/recording_transcription'
-    $env:PORT = '3000'
-    cd apps/server
-    bun src/index.ts
-}
-Start-Job -Name Server -ScriptBlock $sb | Out-Null
-Start-Sleep 2
+Write-Host "Launching Transcriber window..." -ForegroundColor Yellow
+Write-Host "[Note] High accuracy models (medium/large) may take a few minutes to download on first run." -ForegroundColor Cyan
+$t_cmd = "cd apps/transcriber; python main.py"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", $t_cmd
 
-# Start Web
-Write-Host "6. Starting Web App..." -ForegroundColor Yellow
-$wb = {
-    $env:NEXT_PUBLIC_API_URL = 'http://localhost:3000'
-    cd apps/web
-    npm run dev
-}
-Start-Job -Name Web -ScriptBlock $wb | Out-Null
-Start-Sleep 3
+# Start Frontend and API
+Write-Host "Launching App (Turbo)..." -ForegroundColor Yellow
+npm run dev
 
-Write-Host ""
-Write-Host "All services running!" -ForegroundColor Green
-Write-Host ""
-Write-Host "Open: http://localhost:3001" -ForegroundColor Cyan
-Write-Host ""
-Write-Host "Running jobs:" -ForegroundColor Yellow
-Get-Job
-
-Write-Host ""
-Write-Host "To stop: Stop-Job *" -ForegroundColor Gray
-Write-Host "To view logs: Get-Job Server | Receive-Job -Keep" -ForegroundColor Gray
+Write-Host "Startup complete." -ForegroundColor Green
+Write-Host "URL: http://localhost:3001" -ForegroundColor Cyan

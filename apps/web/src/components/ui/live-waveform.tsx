@@ -14,13 +14,12 @@ interface LiveWaveformProps {
 export function LiveWaveform({
   analyserNode,
   isActive,
-  height = 64,
-  barCount = 48,
-  color = "#6366f1",
+  height = 80,
+  barCount = 60,
   className = "",
 }: LiveWaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rafRef = useRef<number | null>(null);
+  const requestRef = useRef<number>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -28,69 +27,75 @@ export function LiveWaveform({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const draw = () => {
-      const { width, height: h } = canvas;
-      ctx.clearRect(0, 0, width, h);
+    const dataArray = new Uint8Array(analyserNode?.frequencyBinCount || 0);
 
-      if (!isActive || !analyserNode) {
-        // Flat idle line
-        ctx.fillStyle = color + "44";
-        const barW = (width / barCount) * 0.6;
-        const gap = (width / barCount) * 0.4;
-        for (let i = 0; i < barCount; i++) {
-          const x = i * (barW + gap);
-          ctx.fillStyle = color + "33";
-          ctx.beginPath();
-          ctx.roundRect(x, h / 2 - 2, barW, 4, 2);
-          ctx.fill();
-        }
-        return;
+    const draw = () => {
+      if (!canvas || !ctx) return;
+      
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (isActive && analyserNode) {
+        analyserNode.getByteFrequencyData(dataArray);
       }
 
-      const bufLen = analyserNode.frequencyBinCount;
-      const data = new Uint8Array(bufLen);
-      analyserNode.getByteFrequencyData(data);
-
-      const barW = Math.floor((width / barCount) * 0.6);
-      const gap = Math.floor((width / barCount) * 0.4);
+      const barWidth = (canvas.width / barCount) * 0.7; // 70% width
+      const barGap = (canvas.width / barCount) * 0.3; // 30% gap
+      
+      const centerY = canvas.height / 2;
 
       for (let i = 0; i < barCount; i++) {
-        const dataIdx = Math.floor((i / barCount) * bufLen);
-        const value = data[dataIdx] / 255;
-        const barH = Math.max(4, value * h * 0.9);
-        const x = i * (barW + gap);
-        const y = (h - barH) / 2;
+        // Sample dataArray or use random low-noise if inactive but showing
+        let value = 0;
+        if (isActive && analyserNode) {
+          const step = Math.floor(dataArray.length / barCount);
+          value = dataArray[i * step] / 255;
+        } else {
+          // Minimal steady bars if not active
+          value = 0.05 + Math.sin(Date.now() * 0.002 + i * 0.1) * 0.02;
+        }
 
-        const alpha = 0.5 + value * 0.5;
-        ctx.fillStyle = `${color}${Math.round(alpha * 255)
-          .toString(16)
-          .padStart(2, "0")}`;
+        const barHeight = Math.max(4, value * height * 0.8);
+        const x = i * (barWidth + barGap);
+
+        // Create Gradient
+        const gradient = ctx.createLinearGradient(0, centerY - barHeight / 2, 0, centerY + barHeight / 2);
+        gradient.addColorStop(0, "rgba(99, 102, 241, 0.4)"); // indigo-500/40
+        gradient.addColorStop(0.5, "rgba(129, 140, 248, 1)"); // indigo-400
+        gradient.addColorStop(1, "rgba(99, 102, 241, 0.4)"); 
+
+        ctx.fillStyle = gradient;
+        
+        // Rounded bar logic
+        const radius = barWidth / 2;
+        const y = centerY - barHeight / 2;
+        
         ctx.beginPath();
-        ctx.roundRect(x, y, barW, barH, 3);
+        ctx.moveTo(x, y + radius);
+        ctx.lineTo(x, y + barHeight - radius);
+        ctx.quadraticCurveTo(x, y + barHeight, x + radius, y + barHeight);
+        ctx.quadraticCurveTo(x + barWidth, y + barHeight, x + barWidth, y + barHeight - radius);
+        ctx.lineTo(x + barWidth, y + radius);
+        ctx.quadraticCurveTo(x + barWidth, y, x + radius, y);
+        ctx.quadraticCurveTo(x, y, x, y + radius);
         ctx.fill();
       }
 
-      rafRef.current = requestAnimationFrame(draw);
+      requestRef.current = requestAnimationFrame(draw);
     };
 
-    if (isActive) {
-      rafRef.current = requestAnimationFrame(draw);
-    } else {
-      draw();
-    }
-
+    requestRef.current = requestAnimationFrame(draw);
     return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (requestRef.current) cancelAnimationFrame(requestRef.current);
     };
-  }, [analyserNode, isActive, barCount, color, height]);
+  }, [analyserNode, isActive, barCount, height]);
 
   return (
     <canvas
       ref={canvasRef}
       width={barCount * 12}
       height={height}
-      className={`w-full ${className}`}
-      style={{ height }}
+      className={`w-full h-auto ${className}`}
+      style={{ filter: "drop-shadow(0 0 8px rgba(99, 102, 241, 0.3))" }}
     />
   );
 }

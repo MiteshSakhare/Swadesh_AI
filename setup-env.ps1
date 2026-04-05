@@ -18,7 +18,7 @@ $env:BUCKET_PATH = "./bucket"
 $env:CORS_ORIGIN = "http://localhost:3001"
 $env:NODE_ENV = "development"
 $env:NEXT_PUBLIC_API_URL = "http://localhost:3000"
-$env:WHISPER_MODEL = "base"
+$env:WHISPER_MODEL = "small"
 $env:WHISPER_DEVICE = "cpu"
 $env:WHISPER_COMPUTE_TYPE = "int8"
 

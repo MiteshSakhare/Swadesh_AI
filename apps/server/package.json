@@ -22,6 +22,7 @@
     "@types/bun": "^1.1.14",
     "@types/form-data": "^2.5.2",
     "@types/node": "^22.13.13",
+    "@types/node-fetch": "^2.6.13",
     "tsdown": "^0.10.0",
     "typescript": "^5.7.3"
   }

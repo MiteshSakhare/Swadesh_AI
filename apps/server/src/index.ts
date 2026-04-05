@@ -35,7 +35,7 @@ app.get("/health", (c) => c.json({ status: "ok", timestamp: new Date().toISOStri
 
 // ── Recordings: start ─────────────────────────────────────────────────────────
 app.post("/api/recordings/start", async (c) => {
-  const body = await c.req.json<{ title?: string }>().catch(() => ({}));
+  const body = (await c.req.json<{ title?: string }>().catch(() => ({}))) as { title?: string };
   const sessionId = randomUUID();
   const recordingId = randomUUID();
 
@@ -121,7 +121,7 @@ app.post("/api/chunks/upload", async (c) => {
 // ── Recordings: stop + transcribe ─────────────────────────────────────────────
 app.post("/api/recordings/:sessionId/stop", async (c) => {
   const { sessionId } = c.req.param();
-  const body = await c.req.json<{ durationMs?: number }>().catch(() => ({}));
+  const body = (await c.req.json<{ durationMs?: number }>().catch(() => ({}))) as { durationMs?: number };
 
   const [recording] = await db
     .select()
@@ -137,9 +137,17 @@ app.post("/api/recordings/:sessionId/stop", async (c) => {
     .where(eq(recordings.sessionId, sessionId));
 
   // Kick off async transcription (don't await — respond immediately)
-  transcribeSession(sessionId).catch((err) =>
-    console.error(`Transcription failed for ${sessionId}:`, err)
-  );
+  transcribeSession(sessionId).catch(async (err) => {
+    console.error(`Transcription failed for ${sessionId}:`, err);
+    try {
+      await db
+        .update(recordings)
+        .set({ status: "failed" })
+        .where(eq(recordings.sessionId, sessionId));
+    } catch (dbErr) {
+      console.error(`Failed to update status to failed for ${sessionId}:`, dbErr);
+    }
+  });
 
   return c.json({ success: true, sessionId, status: "processing" });
 });
@@ -294,18 +302,29 @@ async function transcribeSession(sessionId: string) {
     contentType: "audio/webm",
   });
   form.append("session_id", sessionId);
+  form.append("language", "en");
 
   const startTime = Date.now();
+  console.log(`📡 Sending transcription request for ${sessionId} to ${serverEnv.TRANSCRIBER_URL}...`);
+  
   const res = await fetch(`${serverEnv.TRANSCRIBER_URL}/transcribe`, {
     method: "POST",
-    body: form as unknown as BodyInit,
+    body: form as any, 
     headers: form.getHeaders(),
-    signal: AbortSignal.timeout(300_000), // 5 min timeout
+    signal: AbortSignal.timeout(600_000), // 10 min timeout for cold start/slow CPU
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Transcriber returned ${res.status}: ${text}`);
+    const errorText = await res.text();
+    console.error(`❌ Transcriber error (${res.status}): ${errorText}`);
+    
+    // If it's a 503 (loading model), don't fail yet - let the next poll try again
+    if (res.status === 503) {
+      console.log(`⏳ Transcriber is still loading model, will retry on next poll.`);
+      return; 
+    }
+    
+    throw new Error(`Transcriber returned ${res.status}: ${errorText}`);
   }
 
   const data = await res.json() as {

@@ -193,8 +193,14 @@ export function useRecorder(): UseRecorderReturn {
         for (const idx of data.missing) {
           const blob = await readChunkFromOpfs(sessionId, idx);
           if (blob) {
-            const ab = await blob.arrayBuffer();
-            const b64 = btoa(String.fromCharCode(...new Uint8Array(ab)));
+            const b64 = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => {
+                const dataUrl = reader.result as string;
+                resolve(dataUrl.split(",")[1]);
+              };
+              reader.readAsDataURL(blob);
+            });
             missingChunks.push({ chunkIndex: idx, data: b64 });
           }
         }
@@ -232,6 +238,30 @@ export function useRecorder(): UseRecorderReturn {
       animFrameRef.current = requestAnimationFrame(tick);
     };
     animFrameRef.current = requestAnimationFrame(tick);
+  }, []);
+
+  const cleanupAudio = useCallback(async () => {
+    // 1. Stop animation frame immediately
+    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    animFrameRef.current = null;
+
+    // 2. Stop stream tracks
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+
+    // 3. Close AudioContext safely
+    const ctx = audioCtxRef.current;
+    if (ctx) {
+      audioCtxRef.current = null; // Clear ref BEFORE closing to prevent races
+      if (ctx.state !== "closed") {
+        try {
+          await ctx.close().catch(() => {});
+        } catch (e) {
+          console.warn("AudioContext close failed (already closed?):", e);
+        }
+      }
+    }
+    analyserRef.current = null;
   }, []);
 
   // ── Start recording ──────────────────────────────────────────────────────
@@ -333,8 +363,6 @@ export function useRecorder(): UseRecorderReturn {
     setState((prev) => ({ ...prev, status: "stopping" }));
 
     if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
-    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-
     const durationMs = Date.now() - startTimeRef.current;
 
     // Request final chunk
@@ -343,8 +371,7 @@ export function useRecorder(): UseRecorderReturn {
       recorder.stop();
     });
 
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    audioCtxRef.current?.close();
+    await cleanupAudio();
 
     // Reconcile before stopping
     await reconcile(sessionId);
@@ -428,10 +455,9 @@ export function useRecorder(): UseRecorderReturn {
   const reset = useCallback(() => {
     if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
     if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
-    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    
     mediaRecorderRef.current?.stop();
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    audioCtxRef.current?.close();
+    cleanupAudio();
     sessionIdRef.current = null;
     chunkIndexRef.current = 0;
     setState({
