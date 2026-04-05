@@ -1,0 +1,11 @@
+faster-whisper==1.1.1
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+python-multipart==0.0.20
+pydantic==2.10.4
+
+# Optional: openai-whisper as fallback
+# openai-whisper==20240930
+
+# Optional: GPU support
+# torch==2.5.1+cu121  # CUDA 12.1

@@ -1,0 +1,17 @@
+{
+  "name": "@repo/env",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": "./src/server.ts",
+    "./web": "./src/web.ts"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@repo/config": "*",
+    "typescript": "^5.7.3"
+  }
+}

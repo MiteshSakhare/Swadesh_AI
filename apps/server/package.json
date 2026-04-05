@@ -1,0 +1,28 @@
+{
+  "name": "server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun src/index.ts",
+    "build": "tsdown src/index.ts --format esm --out-dir dist",
+    "start": "node dist/index.js",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "@repo/db": "*",
+    "@repo/env": "*",
+    "form-data": "^4.0.1",
+    "hono": "^4.7.7",
+    "node-fetch": "^3.3.2"
+  },
+  "devDependencies": {
+    "@repo/config": "*",
+    "@types/bun": "^1.1.14",
+    "@types/form-data": "^2.5.2",
+    "@types/node": "^22.13.13",
+    "tsdown": "^0.10.0",
+    "typescript": "^5.7.3"
+  }
+}
